@@ -39,3 +39,4 @@
 | L30 | 11-24 | Step 5 的 STOP | L29 的 A0 重跑比對另以跳過 `omega_checks` 的比對程式重做（原比對程式與結果保留）；`omega_checks` 只因重跑加了 `--omega` 而由空值變為檢查值 |  |
 | L31 | 11-24 | Step 5 的 STOP | 官方 200 幀 Rel L2 與區域指標「全網格」的差異（$N_{ar}=10$ 最多 2.9e-5，每輪值相同）只記錄，不追查 |  |
 | L32 | 11-24 | Step 5 的 STOP | 寫結果總整文件，連同程式、DECISIONS 與總表 CSV 一起 commit，推到分支 |  |
+| L33 | 11-28 | Step 5 之後 | 加做「同一個逐點散度為 0 約束、PCFM 的 Gauss–Newton 投影對 Leray 投影」的等價檢查：real test 真值的單幀小區塊（32 × 32，圓柱周圍與尾流各一），4 筆不同 trajectory，不跑模型；另以 PCFM 在正規化單位下的投影與最後 Newton 投影的設定各比一次 |  |
