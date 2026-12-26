@@ -16,8 +16,11 @@ Retreat (retreat=, DECISIONS P30): 'init' (default, P4) retreats with the initia
 the noise implied by the current state and the raw network output x_raw (before any projection):
     y0_hat = (y_t - t x_raw) / (1 - t),   y_{t_k+1} = (1 - t_k+1) y0_hat + t_k+1 x
 With x = x_raw (interp) this is algebraically the Euler step y_t + dt (x_raw - y_t) / (1 - t), i.e. A0 (no clipping while
-1 - t >= t_floor, checked); pcfm then takes the Euler step toward the projected x; final_only is the plain Euler sample
-followed by the final projection. At t = 0, y0_hat = y0.
+1 - t >= t_floor, checked). allow_below_floor=True (pcfm_mechanism, P34) lifts that check: y0_hat always uses the true 1 - t,
+so on a finer grid interp is the Euler step without the clipped denominator and no longer equals euler_sample. pcfm mixes the
+projected x with the noise implied by x_raw: y_{t_k+1} = (Euler step with x_raw) + t_k+1 (x - x_raw). This is not an Euler
+step toward the projected x, whose extra term would be dt / (1 - t) (x - x_raw). final_only is the plain Euler sample followed
+by the final projection. At t = 0, y0_hat = y0.
 
 Projection (gn_project), per sample, with J = dh/du at the current iterate u^(j) and anchor a:
     u^(j+1) = a - J^T (J J^T + eps I)^-1 ( h(u^(j)) + J (a - u^(j)) )
@@ -241,12 +244,16 @@ MODES = ("interp", "pcfm", "final_only")
 @torch.no_grad()
 def constrained_sample(model, cond, shape, n_steps, constraint, ctx, mode, generator=None, newton_tol=None,
                        newton_max_iter=None, n_mix=1, resample=None, eps=1e-6, final_eps=0.0, relaxed=None,
-                       jac="jacrev", retreat="init", return_info=False):
+                       jac="jacrev", retreat="init", return_info=False, allow_below_floor=False, probe=None):
     """A1 / A2 / A3 sampler (module docstring). retreat: 'init' (initial noise, P4) or 'implied' (P30). model: XPredVelocity (P2). relaxed: None (off, P3) or a dict overriding
     RELAXED_DEFAULTS (pcfm mode only). newton_tol / newton_max_iter: final projection of pcfm and final_only.
     n_mix / resample are ECI parameters and must keep their defaults (ECI not implemented, P11).
     info (return_info): h_pre / h_post (n_steps, B) ||h||_2 of x before / after the per-step projection (pcfm; interp and
-    final_only record h of x only), final_h (B,) before the final projection, newton_iters (B,), newton_res (iters+1, B)."""
+    final_only record h of x only), final_h (B,) before the final projection, newton_iters (B,), newton_res (iters+1, B).
+    allow_below_floor: implied retreat on grids with 1 / n_steps < t_floor (module docstring). probe: None or a callable
+    probe(i, t, y, x_pre, x_post), called once per step before y is updated (state y_t, network output, x after the per-step
+    projection; interp and final_only: x_post = x_pre) and, for pcfm and final_only, once after the final projection with
+    i = n_steps, t = 1, y = x_pre = the sample before it, x_post = the sample after it. It gets copies; it changes nothing."""
     if mode == "eci":
         raise NotImplementedError("ECI (A4) is not implemented: only C2 (nonlinear) is used, DECISIONS P11")
     if mode not in MODES:
@@ -261,7 +268,7 @@ def constrained_sample(model, cond, shape, n_steps, constraint, ctx, mode, gener
         raise ValueError(retreat)
     if retreat == "implied" and relaxed is not None:
         raise ValueError("relaxed correction is defined with the initial-noise retreat only")
-    if retreat == "implied" and 1.0 / n_steps < model.t_floor - 1e-12:
+    if retreat == "implied" and not allow_below_floor and 1.0 / n_steps < model.t_floor - 1e-12:
         raise ValueError("implied retreat: 1 - t falls below t_floor on this grid (the Euler equivalence would break)")
     if mode in ("pcfm", "final_only") and (newton_tol is None or newton_max_iter is None):
         raise ValueError("pcfm / final_only need newton_tol and newton_max_iter")
@@ -283,6 +290,8 @@ def constrained_sample(model, cond, shape, n_steps, constraint, ctx, mode, gener
         if mode == "pcfm":
             x = gn_project(x, constraint, ctx, iters=1, eps=eps, jac=jac)
             h_post.append(constraint.h(x, ctx).norm(dim=1))
+        if probe is not None:
+            probe(i, i * dt, y.clone(), x_raw.clone(), x.clone())
         t_next = (i + 1) * dt
         if rk is not None:
             v = (x_raw - y) / (1 - t).clamp(min=model.t_floor).view(-1, 1, 1, 1)
@@ -294,9 +303,12 @@ def constrained_sample(model, cond, shape, n_steps, constraint, ctx, mode, gener
     info = {"h_pre": torch.stack(h_pre) if h_pre else None, "h_post": torch.stack(h_post) if h_post else None}
     if mode in ("pcfm", "final_only"):
         info["final_h"] = constraint.h(y, ctx).norm(dim=1)
+        y_pre = y
         y, pi = gn_project(y, constraint, ctx, anchor=y, iters=newton_max_iter, eps=final_eps, tol=newton_tol, jac=jac,
                            return_info=True)
         info["newton_iters"], info["newton_res"] = pi["iters"], pi["res"]
+        if probe is not None:
+            probe(n_steps, 1.0, y_pre.clone(), y_pre.clone(), y.clone())
     if return_info:
         return y, info
     return y

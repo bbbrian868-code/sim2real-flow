@@ -14,6 +14,11 @@
  mem jacrev vs vjp/jvp: peak memory and time of one projection of C2 at B = 64, n = 491520
  v8 per-sample target (Step 2, P19): ctx["tau"] == scalar tau when equal; per-sample targets reached; tau_last_input
  v9 implied-noise retreat (P30): interp + implied == Euler; final_only + implied == projected Euler sample
+ pcfm_mechanism (docs/pcfm_xpred/TASK_2026-12-27_pcfm-mechanism.md, 1.4):
+ v10 task formula (1): initial-noise step == Euler step + extra term
+ v11 a net with a fixed output: A0u and A1 return it at N = 5, 20, 50, 100
+ v12 allow_below_floor and probe change nothing
+ v13 identity |e - d|^2 and range(J^T) for the per-step corrections (scripts/pcfm_mechanism_val.proj_stats)
 """
 import argparse, importlib.util, json, os, subprocess, sys, time, types
 
@@ -443,6 +448,108 @@ def v9():
     return out
 
 
+# ---------------------------------------------------------------------------------------------------------- pcfm_mechanism
+def _setup(B=4):
+    x, y, sids, norm = val_batch()
+    con = DivRelConstraint.from_normalizer(norm, None)
+    _, ctx = c2(norm, 0.68, sids[:B])
+    ctx["tau"] = torch.tensor([0.64, 0.66, 0.70, 0.72], device=dev)[:B]
+    return tiny("x"), fold(x[:B]), fold(y[:B]), con, ctx, (B, T * C, H, W), lambda: torch.Generator(device=dev).manual_seed(7)
+
+
+def v10():
+    """Task formula (1): the next state of A1 (initial noise) == Euler step from the same y_t + (1 - t') t / (1 - t)
+    (x_t - x_{t-1/N}); true denominators, evaluated in fp64 from the fp32 states recorded by the probe."""
+    m, cond, _, _, _, shape, g = _setup()
+    out = {}
+    for n in (20, 50):
+        rec = []
+        y1 = constrained_sample(m, cond, shape, n, None, None, "interp", generator=g(),
+                                probe=lambda i, t, y, xp, xq: rec.append((y.double(), xp.double())))
+        err = euler_only = extra = 0.0
+        for i, (y, x) in enumerate(rec):
+            t, t1 = i / n, (i + 1) / n
+            nxt = rec[i + 1][0] if i + 1 < n else y1.double()
+            eul = y + (x - y) / n / (1 - t)
+            term = (1 - t1) * t / (1 - t) * (x - rec[i - 1][1]) if i else torch.zeros_like(x)
+            err = max(err, float((nxt - eul - term).abs().max()))
+            euler_only = max(euler_only, float((nxt - eul).abs().max())); extra = max(extra, float(term.abs().max()))
+        out[f"N{n}"] = {"max_abs_diff": err, "without_the_extra_term": euler_only, "max_abs_extra_term": extra}
+    out["pass"] = all(v["max_abs_diff"] < 1e-4 for v in out.values())
+    return out
+
+
+def v11():
+    """A net that always outputs the same field: A0u and A1 must return that field for N = 5, 20, 100. For comparison the
+    residual coefficient of the initial noise left by euler_sample's clipped denominator (N > 20)."""
+    from fm.paths import euler_sample
+    _, cond, field, _, _, shape, g = _setup()
+
+    class Fixed(torch.nn.Module):
+        def forward(self, y, t, c):
+            return field
+    m = XPredVelocity(Fixed(), 0.05).to(dev)
+    out, noise = {}, torch.randn(shape, device=dev, generator=g())
+    for n in (5, 20, 50, 100):
+        for lab, r in (("A0u", "implied"), ("A1", "init")):
+            y = constrained_sample(m, cond, shape, n, None, None, "interp", generator=g(), retreat=r, allow_below_floor=True)
+            out[f"{lab}_N{n}_max_abs"] = float((y - field).abs().max())
+        d = euler_sample(m, cond, shape, n, generator=g()) - (field)
+        out[f"clipped_euler_N{n}_noise_coefficient"] = float((d.double() * noise.double()).sum() / noise.double().pow(2).sum())
+    out["pass"] = all(v < 1e-5 for k, v in out.items() if k.endswith("max_abs"))
+    return out
+
+
+def v12():
+    """Switches: allow_below_floor changes nothing at N = 20 and is needed at N = 50; the probe (even one that overwrites its
+    arguments) changes nothing, for every mode and retreat; it is called N times, plus once for a final projection."""
+    from fm.paths import euler_sample
+    m, cond, _, con, ctx, shape, g = _setup()
+    kw = dict(newton_tol=1e-5, newton_max_iter=20)
+    out = {}
+    for mode in ("interp", "pcfm", "final_only"):
+        for r in ("init", "implied"):
+            k = {} if mode == "interp" else kw
+            f = lambda **e: constrained_sample(m, cond, shape, 20, con, ctx, mode, generator=g(), retreat=r, **k, **e)
+            ref, calls = f(), []
+
+            def probe(i, t, y, xp, xq):
+                calls.append(i); y.zero_(); xp.zero_(); xq.zero_()
+            out[f"{mode}_{r}_probe_bitwise"] = bool(torch.equal(ref, f(probe=probe)))
+            out[f"{mode}_{r}_probe_calls_ok"] = calls == list(range(20)) + ([] if mode == "interp" else [20])
+            out[f"{mode}_{r}_allow_bitwise"] = bool(torch.equal(ref, f(allow_below_floor=True)))
+    try:
+        constrained_sample(m, cond, shape, 50, None, None, "interp", generator=g(), retreat="implied")
+        out["N50_rejected_by_default"] = False
+    except ValueError:
+        out["N50_rejected_by_default"] = True
+    a = constrained_sample(m, cond, shape, 20, None, None, "interp", generator=g(), retreat="implied", allow_below_floor=True)
+    d = float((a - euler_sample(m, cond, shape, 20, generator=g())).abs().max())
+    out["pass"] = all(out.values()) and d < 1e-4
+    out["A0u_vs_A0_N20_max_abs"] = d
+    return out
+
+
+def v13():
+    """scripts/pcfm_mechanism_val.proj_stats on every step of pcfm + implied: |e - d|^2 == |e|^2 - 2 <e, d> + |d|^2, d in the
+    range of J^T, |e - d| >= sqrt(1 - rho^2) |e|, margin > 0 exactly when |e - d| < |e|."""
+    from scripts.pcfm_mechanism_val import proj_stats
+    m, cond, y1, con, ctx, shape, g = _setup()
+    S = []
+    constrained_sample(m, cond, shape, 20, con, ctx, "pcfm", generator=g(), retreat="implied", newton_tol=1e-5,
+                       newton_max_iter=20, probe=lambda i, t, y, a, b: S.append(proj_stats(con, ctx, a, b, y1)) if i < 20 else None)
+    s = {k: torch.stack([q[k] for q in S]) for k in S[0]}
+    rhs = s["e_norm"] ** 2 - 2 * s["de"] + s["d_norm"] ** 2
+    out = {"identity_max_rel_diff": float(((s["e_after"] ** 2 - rhs) / s["e_norm"] ** 2).abs().max()),
+           "range_residual_max": float(s["range_res"].nan_to_num(0).max()), "range_residual_median": float(s["range_res"].nanmedian()),
+           "bound_violation_max": float(((1 - s["rho"] ** 2).clamp(min=0).sqrt() - s["e_after"] / s["e_norm"]).max()),
+           "sign_agrees": bool(((s["margin"] > 0) == (s["e_after"] < s["e_norm"])).all()),
+           "ratio_range": [float(s["ratio"].min()), float(s["ratio"].max())], "rho_range": [float(s["rho"].min()), float(s["rho"].max())]}
+    out["pass"] = bool(out["identity_max_rel_diff"] < 1e-10 and out["range_residual_max"] < 1e-3
+                       and out["bound_violation_max"] < 1e-10 and out["sign_agrees"])
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
@@ -451,7 +558,8 @@ def main():
     a = ap.parse_args()
     for name, f in (("v1_backward_compat", v1), ("v2_linear_equivalence", v2), ("v3_min_norm", v3),
                     ("v4_jacobian", v4), ("v5_div_rel_consistency", v5), ("v6_oracle", v6), ("mem_jacrev_vs_vjp", mem),
-                    ("v8_per_sample_tau", v8), ("v9_implied_retreat", v9)):
+                    ("v8_per_sample_tau", v8), ("v9_implied_retreat", v9), ("v10_formula1", v10),
+                    ("v11_fixed_output", v11), ("v12_switches", v12), ("v13_proj_stats", v13)):
         if a.only and not any(name.startswith(p) for p in a.only):
             continue
         run(name, f)
