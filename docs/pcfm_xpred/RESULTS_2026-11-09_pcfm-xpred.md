@@ -1,6 +1,6 @@
 # PCFM 推論期硬約束取樣（x-pred FM）：結果總整
 
-日期：2026-11-09。任務：[TASK_2026-11-08_pcfm-xpred.md](TASK_2026-11-08_pcfm-xpred.md)。決策紀錄：[DECISIONS.md](DECISIONS.md)（P1–P35）。
+日期：2026-11-09。任務：[TASK_2026-11-08_pcfm-xpred.md](TASK_2026-11-08_pcfm-xpred.md)。決策紀錄：[DECISIONS.md](DECISIONS.md)（P1–P36）。
 
 本文件只整理數字與觀察到的現象，不下研究結論。
 
@@ -261,7 +261,7 @@ R6 只用 real 資料訓練，測不到 sim-to-real。這一節另外訓練 R6nu
 
 ## 13. 反推噪聲版本的機制分析（P32–P35）
 
-任務：[TASK_2026-12-27_pcfm-mechanism.md](TASK_2026-12-27_pcfm-mechanism.md)。只做推論，不訓練模型。三個實驗：E1 步數掃描、E2 投影方向（real val 子集）、E3 模擬訓練模型（real test）。本節只列數字與現象。
+任務：[TASK_2026-12-27_pcfm-mechanism.md](TASK_2026-12-27_pcfm-mechanism.md)。只做推論，不訓練模型。三個實驗：E1 步數掃描、E2 投影方向（real val 子集）、E3 模擬訓練模型（real test）。本節只列數字與現象；解讀另見 [ANALYSIS_2026-12-27_pcfm-mechanism.md](ANALYSIS_2026-12-27_pcfm-mechanism.md)。
 
 共同設定：`best.pt` 的 EMA 權重、fp32、Euler 時間格點、K = 8、約束 C2（§1）。E1、E2 用 real val 每 9 筆取 1 筆，共 536 筆（91 條軌跡），噪聲 seed 0；這個子集也用來選過 checkpoint（P28），所以準確度的絕對值偏樂觀，只看取樣方式之間的差。所有信賴區間都是 95%，以軌跡（`sim_id`）為單位重抽 2000 次。
 

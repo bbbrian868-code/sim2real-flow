@@ -42,3 +42,4 @@
 | P33 | 12-27 | 延伸：機制分析 Step 0 的 STOP | 從 `c5a87f3` 另開獨立的工作目錄（git worktree）與分支 `pcfm-mechanism` 進行，不在 `leray-xpred` 分支上改 |  |
 | P34 | 12-27 | 延伸：機制分析 | E1 以「反推噪聲、不投影、分母不截斷」（A0u）與「初始噪聲、不投影」（A1）比較，並以參數 `allow_below_floor` 放行 N > 20；原本的 Euler（A0）只在 N = 50、100 加跑，用來量化截斷的影響 | N > 20 時 `euler_sample` 的分母被截斷在 0.05，樣本裡會殘留初始噪聲；A1 不經過這個分母，直接比較會混入截斷的影響 |
 | P35 | 12-27 | 延伸：機制分析 Step 0 的 STOP | E3 不重跑全量評估，沿用 `leray_xpred` Step 4 的 R6num 結果（`2026-11-22_leray-xpred/S4_eval-nar1/` 的 A0 重跑、每步投影、只在最後投影，含逐樣本平方誤差）；只補前 128 筆 test 上「不投影的反推版本重現 A0」的檢查，再做配對差與相關分析；因此不新增 `--per-sample-error` |  |
+| P36 | 12-27 | 延伸：機制分析 | 另寫一份分析文件 `ANALYSIS_2026-12-27_pcfm-mechanism.md`，解讀 §12、§13 的結果；§13 維持只列數字與現象。文中的一維高斯簡化模型只做純量計算，不使用模型或資料（`S9_mechanism-val/gaussian_toy/`） |  |
