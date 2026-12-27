@@ -244,7 +244,8 @@ MODES = ("interp", "pcfm", "final_only")
 @torch.no_grad()
 def constrained_sample(model, cond, shape, n_steps, constraint, ctx, mode, generator=None, newton_tol=None,
                        newton_max_iter=None, n_mix=1, resample=None, eps=1e-6, final_eps=0.0, relaxed=None,
-                       jac="jacrev", retreat="init", return_info=False, allow_below_floor=False, probe=None):
+                       jac="jacrev", retreat="init", return_info=False, allow_below_floor=False, probe=None,
+                       project_from=0.0):
     """A1 / A2 / A3 sampler (module docstring). retreat: 'init' (initial noise, P4) or 'implied' (P30). model: XPredVelocity (P2). relaxed: None (off, P3) or a dict overriding
     RELAXED_DEFAULTS (pcfm mode only). newton_tol / newton_max_iter: final projection of pcfm and final_only.
     n_mix / resample are ECI parameters and must keep their defaults (ECI not implemented, P11).
@@ -253,7 +254,10 @@ def constrained_sample(model, cond, shape, n_steps, constraint, ctx, mode, gener
     allow_below_floor: implied retreat on grids with 1 / n_steps < t_floor (module docstring). probe: None or a callable
     probe(i, t, y, x_pre, x_post), called once per step before y is updated (state y_t, network output, x after the per-step
     projection; interp and final_only: x_post = x_pre) and, for pcfm and final_only, once after the final projection with
-    i = n_steps, t = 1, y = x_pre = the sample before it, x_post = the sample after it. It gets copies; it changes nothing."""
+    i = n_steps, t = 1, y = x_pre = the sample before it, x_post = the sample after it. It gets copies; it changes nothing.
+    project_from (pcfm_followup, P37; pcfm mode only): project only at the steps with t >= project_from; the final projection is
+    always made. 0 (default) = every step (A2, A2'); 1 = no per-step projection (equals final_only). h_post then holds ||h|| of the
+    unprojected x at the skipped steps."""
     if mode == "eci":
         raise NotImplementedError("ECI (A4) is not implemented: only C2 (nonlinear) is used, DECISIONS P11")
     if mode not in MODES:
@@ -264,6 +268,8 @@ def constrained_sample(model, cond, shape, n_steps, constraint, ctx, mode, gener
         raise ValueError("n_mix / resample are ECI-only (not implemented, P11)")
     if relaxed is not None and mode != "pcfm":
         raise ValueError("relaxed correction is only defined for mode='pcfm'")
+    if project_from != 0 and (mode != "pcfm" or relaxed is not None):
+        raise ValueError("project_from is only defined for mode='pcfm' without the relaxed correction")
     if retreat not in ("init", "implied"):
         raise ValueError(retreat)
     if retreat == "implied" and relaxed is not None:
@@ -288,7 +294,8 @@ def constrained_sample(model, cond, shape, n_steps, constraint, ctx, mode, gener
             h_pre.append(constraint.h(x, ctx).norm(dim=1))
         x_raw = x
         if mode == "pcfm":
-            x = gn_project(x, constraint, ctx, iters=1, eps=eps, jac=jac)
+            if i * dt >= project_from - 1e-9:
+                x = gn_project(x, constraint, ctx, iters=1, eps=eps, jac=jac)
             h_post.append(constraint.h(x, ctx).norm(dim=1))
         if probe is not None:
             probe(i, i * dt, y.clone(), x_raw.clone(), x.clone())

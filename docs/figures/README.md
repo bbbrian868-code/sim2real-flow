@@ -12,5 +12,7 @@ Snapshots of the figures used in the reports (copied from the results directory,
 | `pcfm_xpred/mechanism_fig1_*.png`, `mechanism_fig2_*.png` | `fm/2026-11-08_pcfm-xpred/S9_mechanism-val/e1_steps/fig*.png` | `scripts/pcfm_mechanism_val.py steps` |
 | `pcfm_xpred/mechanism_fig3_*.png`, `mechanism_fig4_*.png` | `fm/2026-11-08_pcfm-xpred/S9_mechanism-val/e2_direction/fig*.png` | `scripts/pcfm_mechanism_val.py direction` |
 | `pcfm_xpred/mechanism_fig5_*.png` | `fm/2026-11-08_pcfm-xpred/S10_implied-noise-sim-trained-test/summary/fig5_*.png` | `scripts/pcfm_mechanism_sim_trained.py summarize` |
+| `pcfm_xpred/followup_fig1_*.png` – `followup_fig5_*.png`, `followup_fig9_*.png` | `fm/2026-11-08_pcfm-xpred/S11_followup-val/h*/fig_h*.png` | `scripts/pcfm_followup_val.py` (target, modes, timing, few-steps, div-target) |
+| `pcfm_xpred/followup_fig6_*.png` – `followup_fig8_*.png` | `fm/2026-11-08_pcfm-xpred/S12_few-steps-test/summary/fig_h4_test_*.png` | `scripts/pcfm_followup_few_steps_test.py` |
 
 After regenerating a figure, copy it here again.

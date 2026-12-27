@@ -43,3 +43,10 @@
 | P34 | 12-27 | 延伸：機制分析 | E1 以「反推噪聲、不投影、分母不截斷」（A0u）與「初始噪聲、不投影」（A1）比較，並以參數 `allow_below_floor` 放行 N > 20；原本的 Euler（A0）只在 N = 50、100 加跑，用來量化截斷的影響 | N > 20 時 `euler_sample` 的分母被截斷在 0.05，樣本裡會殘留初始噪聲；A1 不經過這個分母，直接比較會混入截斷的影響 |
 | P35 | 12-27 | 延伸：機制分析 Step 0 的 STOP | E3 不重跑全量評估，沿用 `leray_xpred` Step 4 的 R6num 結果（`2026-11-22_leray-xpred/S4_eval-nar1/` 的 A0 重跑、每步投影、只在最後投影，含逐樣本平方誤差）；只補前 128 筆 test 上「不投影的反推版本重現 A0」的檢查，再做配對差與相關分析；因此不新增 `--per-sample-error` |  |
 | P36 | 12-27 | 延伸：機制分析 | 另寫一份分析文件 `ANALYSIS_2026-12-27_pcfm-mechanism.md`，解讀 §12、§13 的結果；§13 維持只列數字與現象。文中的一維高斯簡化模型只做純量計算，不使用模型或資料（`S9_mechanism-val/gaussian_toy/`） |  |
+| P37 | 12-27 | 延伸：後續檢查 | 加做五項只有推論與純量計算的後續檢查（任務檔 `TASK_2026-12-27_pcfm-followup.md`）：H1 目標值準確度、H2 模態變異、H3 投影時機、H4 少步數、H5 非零散度目標；不訓練。從 `15e0536` 另開 worktree（`/work/b314513067/pi-lfm-code_pcfm-followup`）與分支 `pcfm-followup`；結果放 `S11_followup-val/`、`S12_few-steps-test/` |  |
+| P38 | 12-27 | 延伸：後續檢查 Step 1 | 以更正版取代 `ANALYSIS_2026-12-27_pcfm-mechanism.md` |  |
+| P39 | 12-27 | 延伸：後續檢查 Step 0 的 STOP | H2 在正規化空間只用 u、v 兩個通道，和 E2 一致 |  |
+| P40 | 12-27 | 延伸：後續檢查 Step 0 的 STOP | H4 的 K = 8 推論時間兩種都列：8 次取樣同一批（N = 20 為 176 ms）與逐次跑 8 遍（約 472 ms），並標明條件 |  |
+| P41 | 12-27 | 延伸：後續檢查 Step 0 的 STOP | H5 照原設計在 real train（stride 9）上擬合 f-fit；另外單獨列出 val 子集中「軌跡不在 train 裡」的 20 條軌跡的結果 |  |
+| P42 | 12-28 | 延伸：後續檢查 Step 3 的 STOP | H4 的 test 評估用 5 步與 10 步（R6） |  |
+| P43 | 12-28 | 延伸：後續檢查 Step 5 | `ANALYSIS_2026-12-27_pcfm-mechanism.md` 依 H1–H3 的結果改寫「待驗證」的段落與把握程度表，並為 §4 的「誤差下降的樣本比例」加上單位說明 |  |
